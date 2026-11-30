@@ -82,14 +82,34 @@ function costRows(){let rs=rows(),out=[];for(let m of Object.keys(db.params).fil
 function transferTools(){let kinds=page===0?[['product','商品主檔']]:page===2?[['log','運費與倉儲明細']]:[['cost','廠商成本對帳'],['vendor','廠商主檔']];return ' <select aria-label="CSV 資料類型" id="kind">'+kinds.map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select> <button onclick="el(\'transfer\').click()">↑ 匯入 CSV</button> <button onclick="downloadTable(el(\'kind\').value)">↓ 匯出 CSV</button><input id="transfer" hidden type="file" accept=".csv" onchange="uploadTable(this.files[0],el(\'kind\').value);this.value=String()">'}
 function tableValues(kind){if(kind==='cost')return costRows();if(kind==='vendor')return db.vendors.map(v=>[v.project,v.name,v.mode,v.rate,v.note]);if(kind==='product')return data.map(([sku,name,v,c,w,u,q,o])=>[sku,project(v),v,name,c,u,o||'台灣',w]);return rows().map(r=>[platform,r.month,r.id,r.order,r.shipment,r.sku,r.ship,r.storage,r.vendorShip?'廠商':'我方'])}
 function downloadTable(kind){let csv=[schemas[kind],...tableValues(kind)].map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');let a=document.createElement('a'),url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download=({product:'商品主檔',vendor:'廠商主檔',cost:'廠商成本',log:'運費與倉儲'})[kind]+(['cost','log'].includes(kind)?'_'+platform+'_'+periodLabel():'')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function productNumber(raw,field){
+ let value=raw.normalize('NFKC').trim(),factor=1;
+ if(field==='台幣供應價')value=value.replace(/^(?:NT\$|TWD)\s*/i,'');
+ else if(field==='日幣單價')value=value.replace(/^(?:¥|JPY)\s*/i,'').replace(/\s*円$/,'');
+ else if(/(?:kg|公斤)$/i.test(value)){factor=1000;value=value.replace(/\s*(?:kg|公斤)$/i,'')}
+ else value=value.replace(/\s*(?:g|公克|克)$/i,'');
+ const valid=/^\+?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value)||/^\.\d+$/.test(value);
+ const result=Number(value.replaceAll(',',''))*factor;
+ if(!valid||!Number.isFinite(result))throw Error(field+' '+(raw?'讀到「'+raw+'」':'是空白')+'，請填入非負數字。');
+ return result
+}
 function applyTable(text,kind){
- const [header,...lines]=parseCSV(text),indices=schemas[kind].map(h=>header?.indexOf(h)??-1);if(indices.includes(-1)||!lines.length)throw Error('請使用本頁匯出的欄名，並提供至少一筆資料。');
+ const [raw,...lines]=parseCSV(text);
+ const label={product:'商品主檔',vendor:'廠商主檔',cost:'廠商成本對帳',log:'運費與倉儲明細'}[kind];
+ if(!raw)throw Error(label+'：CSV 是空白的。');
+ const normalize=h=>h.normalize('NFKC').replace(/\s+/g,'').toLowerCase();
+ const header=raw.map(normalize),indices=schemas[kind].map(h=>header.indexOf(normalize(h)));
+ const missing=schemas[kind].filter((_,i)=>indices[i]<0);
+ if(missing.length)throw Error(label+'缺少欄位：'+missing.join('、')+'。請確認選取的分頁與匯入類型。');
+ if(!lines.length)throw Error(label+'：已辨識欄名，但第 2 列起沒有資料。請填寫至少一筆後再匯入。');
+
  const draft=structuredClone(db),catalog=structuredClone(data),seen=new Set();
  function number(v,negative=false){if(!v.trim()||!Number.isFinite(+v)||(!negative&&+v<0))throw Error('金額或數字格式有誤。');return +v}
  function unique(k){if(seen.has(k))throw Error('檔案內有重複識別資料。');seen.add(k)}
  lines.forEach((row,i)=>{try{
+ if(kind==="product"&&row.length!==raw.length)throw Error("欄數與標題不一致。含千分位逗號的值請用 CSV 雙引號包住，或移除千分位。");
  const a=indices.map(j=>(row[j]??'').trim());
- if(kind==='product'){let [sku,projectName,v,name,c,u,origin,w]=a,master=draft.vendors.find(x=>x.name===v);if(!sku||!name||!origin||!master)throw Error('需填寫 SKU、商品名、發貨地及已建檔的廠商。');if(projectName&&projectName!==(master.project||'未分類'))throw Error('專案分類請先於廠商主檔更新。');unique(sku);let idx=catalog.findIndex(p=>p[0]===sku),p=[sku,name,v,number(c),number(w),number(u),catalog[idx]?.[6]||1,origin];if(idx<0)catalog.push(p);else catalog[idx]=p}
+ if(kind==='product'){let [sku,projectName,v,name,c,u,origin,w]=a,master=draft.vendors.find(x=>x.name===v);if(!sku||!name||!origin||!master)throw Error('需填寫 SKU、商品名、發貨地及已建檔的廠商。');if(projectName&&projectName!==(master.project||'未分類'))throw Error('專案分類請先於廠商主檔更新。');unique(sku);let idx=catalog.findIndex(p=>p[0]===sku),p=[sku,name,v,productNumber(c,"台幣供應價"),productNumber(w,"商品淨重(g)"),productNumber(u,"日幣單價"),catalog[idx]?.[6]||1,origin];if(idx<0)catalog.push(p);else catalog[idx]=p}
  else if(kind==='vendor'){let [project,name,mode,rate,note]=a;if(!name||project&&!draft.projects.includes(project)||!['代銷抽成','固定供應價'].includes(mode)||number(rate)>100)throw Error('請確認廠商、專案、結算方式與抽成率。');unique(name);let idx=draft.vendors.findIndex(v=>v.name===name),v={name,project,mode,rate:+rate,note};if(idx<0)draft.vendors.push(v);else draft.vendors[idx]=v}
  else{let [p,m]=a;if(p!==platform||!inPeriod(m)||!db.params[m])throw Error('請確認平台、所選期間與月結參數。');
  if(kind==='log'){let [,,id,order,shipment,sku,ship,storage,payer]=a;unique(id);let e=draft.entries.find(x=>x.id===id&&x.platform===p&&x.month===m&&x.order===order&&x.sku===sku);if(!e||!['我方','廠商'].includes(payer))throw Error('明細識別資料或運費負擔方有誤。');Object.assign(e,{shipment,ship:ship===''?null:number(ship),storage:storage===''?null:number(storage),vendorShip:payer==='廠商'})}
