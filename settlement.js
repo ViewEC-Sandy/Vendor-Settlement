@@ -93,9 +93,23 @@ function newSetting(isPlatform){
  list.push(name);if(isPlatform){db.platforms=[...platforms];for(const [m,p] of Object.entries(db.params))p.rates.push(m===month?Number(v.rate):0)}
  })
 }
+function importReport(header,lines){
+ return {header,accepted:lines.length,skipped:[],failedRows:[],reject(i,message){
+ this.accepted--;this.skipped.push([i+2,'','',message]);this.failedRows.push(lines[i])
+ }}
+}
+function showImportReport(report,filename){
+ const dialog=el('dialog');
+ dialog.innerHTML='<h2>CSV 匯入結果</h2><p>已匯入 '+report.accepted+' 筆，略過 '+report.skipped.length+' 筆。</p>'+
+ (report.skipped.length?'<button id="downloadFailed" class="primary">下載錯誤項目 CSV</button>'+table(['CSV 列號','原因'],report.skipped.map(r=>[r[0],esc(r[3])])):'')+
+ '<button onclick="this.closest(&quot;dialog&quot;).close()">關閉</button>';
+ if(report.skipped.length)el('downloadFailed').onclick=()=>downloadErrors(report,filename);
+ dialog.showModal()
+}
 function allocateFreight(records, text){
  const [headers,...lines]=parseCSV(text),names=(headers||[]).map(x=>x.trim()),cols=[['訂單編號','reference'],['出貨單號','shipment no.'],['運費','運費(TWD)','運費（TWD）','amount (twd)']].map(options=>names.findIndex(h=>options.includes(h.toLowerCase())));
  if(cols.includes(-1)||!lines.length)throw Error('請提供含訂單編號、出貨單號、運費的 CSV 資料。');
+ const report=importReport(headers,lines),acceptedByOrder=new Map();
  const scope=records.filter(r=>r.platform===platform&&r.month===month);
  const orders=new Map(),owners=new Map(),charges=new Map(),affected=new Set(),incoming=new Map();
  const key=(order,shipment)=>JSON.stringify([order,shipment]);
@@ -116,19 +130,22 @@ function allocateFreight(records, text){
   for(const [k,v] of charges)if(v.order===order)charges.delete(k);
  }
  for(const x of ledger){charges.set(key(x.order,x.shipment),x);owners.set(x.shipment,x.order)}
- for(const [i,row] of lines.entries()){
-  const fail=m=>{throw Error('第 '+(i+2)+' 列：'+m)};
+ for(const [i,row] of lines.entries()){try{
+  const fail=m=>{throw Error(m)};
   const [order,shipment,raw]=cols.map(k=>(row[k]||'').trim());
   const amount=raw.replaceAll(',',''),cents=Math.round(Number(amount)*100);
   if(!order||!shipment||!/^\d+(\.\d{1,2})?$/.test(amount)||!Number.isSafeInteger(cents))fail('請確認單號與運費。');
   if(!orders.has(order))fail('目前平台與月份找不到訂單 '+order);
   if(owners.has(shipment)&&owners.get(shipment)!==order)fail('出貨單號已連結其他訂單。');
   if(incoming.has(shipment)&&incoming.get(shipment)!==cents)fail('同一出貨單在同一檔案出現不同運費。');
+  if(row.length!==headers.length)fail("欄數與表頭不同");
   incoming.set(shipment,cents);owners.set(shipment,order);affected.add(order);
   charges.set(key(order,shipment),{order,shipment,cents});
+  if(!acceptedByOrder.has(order))acceptedByOrder.set(order,[]);acceptedByOrder.get(order).push(i);
+ }catch(e){report.reject(i,e.message)}
  }
  const changes=new Map(),saved=(db.freightCharges||[]).filter(x=>x.platform!==platform||x.month!==month||!affected.has(x.order));
- for(const order of affected){
+ for(const order of affected){try{
   const bills=[...charges.values()].filter(x=>x.order===order);
   const cents=bills.reduce((sum,x)=>sum+x.cents,0);
   if(!Number.isSafeInteger(cents))throw Error(order+' 運費總額過大。');
@@ -141,10 +158,11 @@ function allocateFreight(records, text){
  const rest=cents-parts.reduce((a,b)=>a+b,0);for(let j=0;j<rest;j++)parts[orderByRemainder[j]]++;
   targets.forEach((r,j)=>changes.set(r.id,{shipment,ship:parts[j]/100}));
   saved.push(...bills.map(x=>({...x,platform,month})));
+ }catch(e){for(const i of acceptedByOrder.get(order))report.reject(i,e.message);saved.push(...ledger.filter(x=>x.order===order))}
  }
- return {changes,saved}
+ return {changes,saved,report}
 }
-async function freight(file){if(!file)return;if(periodMode!=='單月'){alert('原始運費帳單請切至所屬單月匯入。跨月分攤明細請使用頁首的匯入 CSV。');return;}const m=month,p=platform;try{const text=await file.text();if(m!==month||p!==platform||page!==2)return;const {changes,saved}=allocateFreight(db.entries,text);db.freightCharges=saved;for(const e of db.entries)if(changes.has(e.id))Object.assign(e,changes.get(e.id));await save();render();el('freightResult').textContent='已更新 '+changes.size+' 筆商品分攤運費。'}catch(e){el('freightResult').textContent=e.message+'　本次匯入未寫入。'}}
+async function freight(file){if(!file)return;if(periodMode!=='單月'){alert('原始運費帳單請切至所屬單月匯入。跨月分攤明細請使用頁首的匯入 CSV。');return;}const m=month,p=platform;try{const text=await file.text();if(m!==month||p!==platform||page!==2)return;const {changes,saved,report}=allocateFreight(db.entries,text);if(report.accepted){db.freightCharges=saved;for(const e of db.entries)if(changes.has(e.id))Object.assign(e,changes.get(e.id));await save();render()}showImportReport(report,file.name)}catch(e){el('freightResult').textContent=e.message+'　本次匯入未寫入。'}}
 let periodMode='單月',since=month,until=month,year=month.slice(0,4);
 function bounds(){return periodMode==='單月'?[month,month]:periodMode==='整年度'?[year+'-01',year+'-12']:[since,until]}
 function inPeriod(m){let [a,b]=bounds();return m>=a&&m<=b}
@@ -179,20 +197,23 @@ function applyTable(text,kind){
  if(!lines.length)throw Error(label+'：已辨識欄名，但第 2 列起沒有資料。請填寫至少一筆後再匯入。');
 
  const draft=structuredClone(db),catalog=structuredClone(data),seen=new Set();
+ const report=importReport(raw,lines);let pendingKey;
  function number(v,negative=false){if(!v.trim()||!Number.isFinite(+v)||(!negative&&+v<0))throw Error('金額或數字格式有誤。');return +v}
- function unique(k){if(seen.has(k))throw Error('檔案內有重複識別資料。');seen.add(k)}
- lines.forEach((row,i)=>{try{
- if(kind==="product"&&row.length!==raw.length)throw Error("欄數與標題不一致。含千分位逗號的值請用 CSV 雙引號包住，或移除千分位。");
+ function unique(k){if(seen.has(k))throw Error('檔案內有重複識別資料。');pendingKey=k}
+ lines.forEach((row,i)=>{pendingKey=undefined;try{
+ if(row.length!==raw.length)throw Error("欄數與標題不一致。含千分位逗號的值請用 CSV 雙引號包住，或移除千分位。");
  const a=indices.map(j=>(row[j]??'').trim());
  if(kind==='product'){let [sku,projectName,v,name,c,u,origin,w]=a,master=draft.vendors.find(x=>x.name===v);if(!sku||!name||!origin||!master)throw Error('需填寫 SKU、商品名、發貨地及已建檔的廠商。');if(projectName&&projectName!==(master.project||'未分類'))throw Error('專案分類請先於廠商主檔更新。');unique(sku);let idx=catalog.findIndex(p=>p[0]===sku),p=[sku,name,v,productNumber(c,"台幣供應價"),productNumber(w,"商品淨重(g)"),productNumber(u,"日幣單價"),catalog[idx]?.[6]||1,origin];if(idx<0)catalog.push(p);else catalog[idx]=p}
  else if(kind==='vendor'){let [project,name,mode,rate,note]=a;if(!name||project&&!draft.projects.includes(project)||!['代銷抽成','固定供應價'].includes(mode)||number(rate)>100)throw Error('請確認廠商、專案、結算方式與抽成率。');unique(name);let idx=draft.vendors.findIndex(v=>v.name===name),v={name,project,mode,rate:+rate,note};if(idx<0)draft.vendors.push(v);else draft.vendors[idx]=v}
  else{let [p,m]=a;if(p!==platform||!inPeriod(m)||!db.params[m])throw Error('請確認平台、所選期間與月結參數。');
  if(kind==='log'){let [,,id,order,shipment,sku,ship,storage,payer]=a;unique(id);let e=draft.entries.find(x=>x.id===id&&x.platform===p&&x.month===m&&x.order===order&&x.sku===sku);if(!e||!['我方','廠商'].includes(payer))throw Error('明細識別資料或運費負擔方有誤。');Object.assign(e,{shipment,ship:ship===''?null:number(ship),storage:storage===''?null:number(storage),vendorShip:payer==='廠商'})}
  else{let vendor=a[2];if(!draft.vendors.some(v=>v.name===vendor))throw Error('廠商尚未建檔。');unique(JSON.stringify([m,vendor]));let item={platform:p,month:m,vendor,storage:number(a[5]),adjust:number(a[6],true)};draft.vendorCosts=draft.vendorCosts.filter(x=>x.platform!==p||x.month!==m||x.vendor!==vendor);draft.vendorCosts.push(item)}}
- }catch(e){throw Error('第 '+(i+2)+' 列：'+e.message)}});
- if(kind==='product'){draft.catalog=catalog;data.splice(0,data.length,...catalog)}db=draft;return lines.length
+ if(pendingKey!==undefined)seen.add(pendingKey);
+ }catch(e){report.reject(i,e.message)}});
+ if(!report.accepted)return report;
+ if(kind==='product'){draft.catalog=catalog;data.splice(0,data.length,...catalog)}db=draft;return report
 }
-async function uploadTable(file,kind){if(!file)return;try{const count=applyTable(await file.text(),kind);await save();render();alert('已匯入 '+count+' 筆資料。')}catch(e){alert(e.message)}}
+async function uploadTable(file,kind){if(!file)return;try{const report=applyTable(await file.text(),kind);if(report.accepted){await save();render()}showImportReport(report,file.name)}catch(e){alert(e.message)}}
 
 function inputRow(title,name,value,type='text',locked=false){
  const numeric=type==='number'?' min="0" step="any"':'';
