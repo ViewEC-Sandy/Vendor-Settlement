@@ -20,7 +20,7 @@ function render(){el('nav').innerHTML=pages.map((t,i)=>'<button class="nav '+(i=
  const out=el('content');out.innerHTML=(page!==0&&page!==4&&!(page===2&&logisticsTab==='warehouse')?'<section class="card pad section"><div class="filters"><b>平台</b>'+platforms.map((p,i)=>'<button class="'+(platform===p?'primary':'')+'" onclick="scope(platforms['+i+'],month)">'+p+'</button>').join('')+periodUI()+'</div></section>':'');
  if([0,2,3].includes(page))el('actions').insertAdjacentHTML('beforeend',transferTools());if(page===1){out.insertAdjacentHTML('beforeend','<div id="metrics" class="cards"></div><div class="grid"><section class="card pad"><div class="filters"><select aria-label="廠商" onchange="vendor=this.value;renderMonthlyDetails()"><option value="">全部廠商</option>'+opts(db.vendors.map(x=>x.name),vendor)+'</select><input placeholder="搜尋訂單、SKU、活動或備註" value="'+esc(query)+'" oninput="query=this.value;renderMonthlyDetails()"></div><details '+(batchText?'open':'')+'><summary style="cursor:pointer;padding:10px 0;color:#1852a8">批量訂單編號</summary><label>貼上訂單編號（每行一筆，或以逗號分隔）<textarea style="display:block;width:100%;font:inherit" rows="3" placeholder="JP-1101&#10;JP-1102" oninput="batchText=this.value;renderMonthlyDetails()">'+esc(batchText)+'</textarea></label></details><div class="tabs"><button id="all" onclick="pendingOnly=false;renderMonthlyDetails()">全部明細</button><button id="pending" onclick="pendingOnly=true;renderMonthlyDetails()">待處理異常</button></div><div id="list"></div></section><section class="card pad detail" id="detail"></section></div>');renderMonthlyDetails()}
  if(page===0){el('actions').insertAdjacentHTML('afterbegin','<button class="primary" onclick="productForm()">＋ 新增商品</button> ');out.innerHTML=productPage()}
- if(page===2){out.insertAdjacentHTML('afterbegin',logisticsTabs());if(logisticsTab==='warehouse'){out.insertAdjacentHTML('beforeend',warehousePage());return}out.insertAdjacentHTML('beforeend',section('匯入運費明細','<p>CSV 欄位：訂單編號、出貨單號、運費。運費以台幣計，依商品淨重 × 出貨件數分攤。</p><input type="file" accept=".csv" aria-label="匯入運費 CSV" onchange="freight(this.files[0]);this.value=String()"><p class="foot" id="freightResult" role="status"></p>'));out.insertAdjacentHTML('beforeend',logPage('ship'));filterFreight()}
+ if(page===2){out.insertAdjacentHTML('afterbegin',logisticsTabs());if(logisticsTab==='warehouse'){out.insertAdjacentHTML('beforeend',warehousePage());return}out.insertAdjacentHTML('beforeend',section('匯入運費明細','<p>同一份 CSV 可含多個月份。系統依目前平台與訂單編號跨月配對。必填欄位為訂單編號、出貨單號、運費；選填「帳單月份」（YYYY-MM）。運費以台幣計，依商品淨重 × 出貨件數分攤。</p><input type="file" accept=".csv" aria-label="匯入運費 CSV" onchange="freight(this.files[0]);this.value=String()"><p class="foot" id="freightResult" role="status"></p>'));out.insertAdjacentHTML('beforeend',logPage('ship'));filterFreight()}
  if(page===3){const rs=rows();out.insertAdjacentHTML('beforeend',section('廠商主檔',rail(table(['專案類型','廠商名稱','結算方式','抽成率','備註','操作'],db.vendors.map((v,i)=>[esc(v.project)||'未分類',esc(v.name),v.mode,v.mode==='代銷抽成'?v.rate+'%':'—',esc(v.note),ops('vendorForm('+i+')',"removeMaster('vendor',"+i+")")])),false))+section('每月廠商對帳 · '+platform,table(costHeaders,costRows().map(a=>a.map(esc)))))}
  if(page===4){out.innerHTML=section('平台與專案管理','<div class="filters"><button onclick="newSetting(true)">＋ 新增平台</button><button onclick="newSetting(false)">＋ 新增專案類型</button></div><p class="foot">專案類型：'+db.projects.map(esc).join('、')+'</p>')+section('登錄月結參數','<form id="param"><label>結算月份 <input required id="pm" type="month" value="'+month+'" onchange="paramLoad()"></label><label>月結匯率（TWD／JPY）<input id="fx" type="number" required min=".000001" step="any"></label>'+platforms.map((p,i)=>'<label>'+p+' 手續費率（%）<input id="rate'+i+'" type="number" min="0" max="100" required step="any"></label>').join('')+'<button class="primary">儲存本月參數</button></form>')+section('歷月設定',table(['結算月份','匯率 TWD／JPY',...platforms.map(x=>x+'（%）')],Object.keys(db.params).sort().reverse().map(m=>[m,db.params[m].fx,...db.params[m].rates])))+section('費用分攤與關帳',line('運費分攤','依同張出貨單商品重量')+line('倉儲分攤','依同倉同月出貨件數')+line('關帳狀態','未鎖定'));paramLoad();el('param').onsubmit=async e=>{e.preventDefault();month=el('pm').value;db.params[month]={fx:+el('fx').value,rates:platforms.map((_,i)=>+el('rate'+i).value)};await save();render()}}
 }
@@ -196,6 +196,7 @@ function showImportReport(report,filename){
 function allocateFreight(records, text){
  const [headers,...lines]=parseCSV(text),names=(headers||[]).map(x=>x.trim()),cols=[['訂單編號','reference'],['出貨單號','shipment no.'],['運費','運費(TWD)','運費（TWD）','amount (twd)']].map(options=>names.findIndex(h=>options.includes(h.toLowerCase())));
  if(cols.includes(-1)||!lines.length)throw Error('請提供含訂單編號、出貨單號、運費的 CSV 資料。');
+ const billCol=names.indexOf("帳單月份");
  const report=importReport(headers,lines),acceptedByOrder=new Map();
  const scope=records.filter(r=>r.platform===platform);
  const orders=new Map(),owners=new Map(),charges=new Map(),affected=new Set(),incoming=new Map();
@@ -227,8 +228,10 @@ function allocateFreight(records, text){
   if(owners.has(shipment)&&owners.get(shipment)!==order)fail('出貨單號已連結其他訂單。');
   if(incoming.has(shipment)&&incoming.get(shipment)!==cents)fail('同一出貨單在同一檔案出現不同運費。');
   if(row.length!==headers.length)fail("欄數與表頭不同");
+  const billMonth=(row[billCol]||'').trim();
+  if(billMonth&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(billMonth))fail('帳單月份請填 YYYY-MM。');
   incoming.set(shipment,cents);owners.set(shipment,order);affected.add(order);
-  charges.set(key(order,shipment),{order,shipment,cents,billMonth:month});
+  charges.set(key(order,shipment),{order,shipment,cents,billMonth:billMonth||charges.get(key(order,shipment))?.billMonth||''});
   if(!acceptedByOrder.has(order))acceptedByOrder.set(order,[]);acceptedByOrder.get(order).push(i);
  }catch(e){report.reject(i,e.message)}
  }
@@ -250,7 +253,7 @@ function allocateFreight(records, text){
  }
  return {changes,saved,report}
 }
-async function freight(file){if(!file)return;if(periodMode!=='單月'){alert('原始運費帳單請切至所屬單月匯入。跨月分攤明細請使用頁首的匯入 CSV。');return;}const m=month,p=platform;try{const text=await file.text();if(m!==month||p!==platform||page!==2)return;const {changes,saved,report}=allocateFreight(db.entries,text);if(report.accepted){db.freightCharges=saved;for(const e of db.entries)if(changes.has(e.id))Object.assign(e,changes.get(e.id));await save();render()}showImportReport(report,file.name)}catch(e){el('freightResult').textContent=e.message+'　本次匯入未寫入。'}}
+async function freight(file){if(!file)return;const m=month,p=platform;try{const text=await file.text();if(m!==month||p!==platform||page!==2)return;const {changes,saved,report}=allocateFreight(db.entries,text);if(report.accepted){db.freightCharges=saved;for(const e of db.entries)if(changes.has(e.id))Object.assign(e,changes.get(e.id));await save();render()}showImportReport(report,file.name)}catch(e){el('freightResult').textContent=e.message+'　本次匯入未寫入。'}}
 let periodMode='單月',since=month,until=month,year=month.slice(0,4);
 function bounds(){return periodMode==='單月'?[month,month]:periodMode==='整年度'?[year+'-01',year+'-12']:[since,until]}
 function inPeriod(m){let [a,b]=bounds();return m>=a&&m<=b}
