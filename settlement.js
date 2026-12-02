@@ -11,7 +11,7 @@ async function save(){await window.commitSettlement(structuredClone(db))}
 
 const section=(title,html)=>'<section class="card pad section"><h2>'+title+'</h2>'+html+'</section>', line=(k,v)=>'<div class="line"><span>'+k+'</span><b>'+v+'</b></div>',table=(hs,rs)=>'<div class="scroll"><table><thead><tr>'+hs.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rs.map(c=>'<tr>'+c.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>',opts=(vs,val)=>vs.map(v=>'<option '+(v===val?'selected':'')+'>'+esc(v)+'</option>').join('');
 const shipModes=['廠商自付','我方負擔','我方代付、向廠商扣回'];
-function isJP(p){return /^(JP|日本)$/i.test(String(p?.[7]||'').trim())}
+function isJP(p){return /^(JP|日本)$/i.test(String(p?.[7]||'').normalize('NFKC').trim())}
 function skuMode(p){return isJP(p)?(p[8]||shipModes[0]):shipModes[1]}
 function rowMode(r){return r.shipMode||(r.vendorShip?shipModes[2]:shipModes[1])}
 function setMode(r,value){
@@ -429,6 +429,13 @@ function arrows(horizontal){
 }
 function rail(html,horizontal){return '<div class="railBox">'+html+arrows(horizontal)+'</div>'}
 const productFilters={project:'',sku:'',vendor:''};
+let jpOnly=false;
+function activeJP(){return [...document.querySelectorAll('.jpPick:not(:disabled)')].filter(b=>!b.closest('tr').hidden)}
+function jpCount(){
+ const boxes=activeJP(),n=boxes.filter(b=>b.checked).length,all=el('jpAll');
+ all.disabled=!boxes.length;all.checked=!!n&&n===boxes.length;all.indeterminate=n>0&&n<boxes.length;
+ el('jpBulk').disabled=!n;el('jpBulk').textContent='修改勾選 JP 商品運費方式（'+n+'）';
+}
 function filterCatalog(){
  const count=el('catalogCount');
  if(!count)return;
@@ -436,16 +443,16 @@ function filterCatalog(){
  const filters=[productFilters.sku,productFilters.project,productFilters.vendor].map(norm);
  const rows=document.querySelectorAll('.productGrid tbody tr');let shown=0;
  for(const row of rows){
-  const visible=[0,2,3].every((column,i)=>norm(row.cells[column].textContent).includes(filters[i]));
-  row.hidden=!visible;if(visible)shown++;
+  const visible=(!jpOnly||!row.querySelector('.jpPick').disabled)&&[1,3,4].every((column,i)=>norm(row.cells[column].textContent).includes(filters[i]));
+  row.hidden=!visible;if(!visible)row.querySelector('.jpPick').checked=false;if(visible)shown++;
  }
- count.textContent='符合 '+shown+'／'+rows.length+' 筆';
+ jpCount();count.textContent='符合 '+shown+'／'+rows.length+' 筆';
 }
-function resetCatalogFilters(){for(const input of document.querySelectorAll('[data-catalog-filter]')){productFilters[input.dataset.catalogFilter]='';input.value=''}filterCatalog()}
+function resetCatalogFilters(){jpOnly=false;el('jpOnly').checked=false;for(const input of document.querySelectorAll('[data-catalog-filter]')){productFilters[input.dataset.catalogFilter]='';input.value=''}filterCatalog()}
 function productPage(){
  const controls=Object.entries({project:'專案類型',sku:'SKU 管理編號',vendor:'廠商'}).map(([key,label])=>'<label>'+label+' <input type="search" data-catalog-filter="'+key+'" placeholder="輸入關鍵字" value="'+esc(productFilters[key])+'" oninput="productFilters[this.dataset.catalogFilter]=this.value;filterCatalog()"></label>').join('');
  requestAnimationFrame(filterCatalog);
- return '<section class="card pad section filters">'+controls+'<button onclick="resetCatalogFilters()">清除篩選</button><small id="catalogCount" aria-live="polite"></small></section>'+section('商品主檔　<small>'+data.length+' 個 SKU</small>','<button onclick="bulkShipMode()">修改勾選 JP 商品運費方式</button><div class="productGrid">'+rail(table(['SKU 管理編號','商品名','專案類型','廠商','供應價／件','日幣單價／件','發貨地','商品淨重','日本國內運費','操作'],data.map(([sku,name,v,c,w,price,q,o],i)=>{let chars=Array.from(name);return [esc(sku),'<span title="'+esc(name)+'">'+esc(chars.slice(0,20).join(''))+(chars.length>20?'…':'')+'</span>',esc(project(v)),esc(v),nt(c),'¥'+n(price),esc(o||'台灣'),n(w)+' g',isJP(data[i])?'<label><input class="jpPick" type="checkbox" value="'+i+'">'+skuMode(data[i])+'</label>':'—',ops('productForm('+i+')',"removeMaster('product',"+i+")")]})),false)+'</div>')}
+ return '<section class="card pad section filters">'+controls+'<button onclick="resetCatalogFilters()">清除篩選</button><small id="catalogCount" aria-live="polite"></small></section>'+section('商品主檔　<small>'+data.length+' 個 SKU</small>','<label><input type="checkbox" id="jpOnly" '+(jpOnly?'checked':'')+' onchange="jpOnly=this.checked;filterCatalog()"> 只顯示 JP 商品（'+data.filter(isJP).length+'）</label> <button id="jpBulk" disabled onclick="bulkShipMode()">修改勾選 JP 商品運費方式</button><div class="productGrid">'+rail(table(['<input type="checkbox" id="jpAll" aria-label="全選目前顯示的 JP 商品" onchange="activeJP().forEach(b=>b.checked=this.checked);jpCount()">','SKU 管理編號','商品名','專案類型','廠商','供應價／件','日幣單價／件','發貨地','商品淨重','日本國內運費','操作'],data.map(([sku,name,v,c,w,price,q,o],i)=>{let chars=Array.from(name);return ['<input class="jpPick" type="checkbox" aria-label="勾選 '+esc(sku)+'" value="'+i+'" '+(isJP(data[i])?'':'disabled title="限 JP 商品"')+' onchange="jpCount()">',esc(sku),'<span title="'+esc(name)+'">'+esc(chars.slice(0,20).join(''))+(chars.length>20?'…':'')+'</span>',esc(project(v)),esc(v),nt(c),'¥'+n(price),esc(o||'台灣'),n(w)+' g',isJP(data[i])?skuMode(data[i]):'—',ops('productForm('+i+')',"removeMaster('product',"+i+")")]})),false)+'</div>')}
 let logisticsTab='ship',warehouseMonth='',freightQuery=['','',''];
 function logisticsTabs(){return '<div class="tabs">'+['ship','warehouse'].map((k,i)=>'<button class="'+(logisticsTab===k?'active':'')+'" onclick="logisticsTab=\''+k+'\';render()">'+['運費紀錄','倉儲紀錄'][i]+'</button>').join('')+'</div>'}
 function warehouseShares(){
