@@ -213,17 +213,18 @@ function monthlyImportPlan(text){
  const get=k=>(a[h.indexOf(k)]??'').trim();
  const r=Object.fromEntries(fields.map(([k,label])=>[k,get(label)]));
  const source=get('單價來源');r.priceSource=source==='商品主檔'||!r.u?'catalog':'manual';if(r.priceSource==='catalog')r.u='';
- const m=get('結算月份').replace(/^(\d{4})年(\d{1,2})月$/,(_,y,n)=>y+'-'+n.padStart(2,'0'));
+ const id=get('明細ID')||crypto.randomUUID(),j=entries.findIndex(e=>e.id===id);
+ const existing=entries[j];
+ const m=existing?.month??get('結算月份').replace(/^(\d{4})年(\d{1,2})月$/,(_,y,n)=>y+'-'+n.padStart(2,'0'));
  const problems=[];
  if(a.length!==h.length)problems.push('資料欄數與表頭不同');
  if(!r.sku)problems.push('缺少 SKU 管理編號');else if(!product(r.sku))problems.push('商品主檔查無此 SKU');
  if(!r.order)problems.push('缺少訂單編號');
  if(get('平台')!==platform)problems.push('平台與目前頁面不符');
- if(!inPeriod(m))problems.push('結算月份不在所選期間');
+ if(!existing&&!inPeriod(m))problems.push('結算月份不在所選期間');
  if(!db.params[m])problems.push('該月尚未設定月結參數');
  
- const id=get('明細ID')||crypto.randomUUID(),j=entries.findIndex(e=>e.id===id);
- if(j>=0&&(entries[j].platform!==platform||entries[j].month!==m))problems.push('明細 ID 屬於其他結算範圍');
+ if(existing&&existing.platform!==platform)problems.push('明細 ID 屬於其他平台');
  if(!r.vendorShip&&j>=0)r.vendorShip=modeInput(entries[j]);
  try{validate(r)}catch(e){if(!/請填訂單編號|運費負擔方/.test(e.message))problems.push(e.message)}
  if(problems.length){skipped.push([i+2,r.order||'（空白）',r.sku||'（空白）',problems.join('；')]);return}
