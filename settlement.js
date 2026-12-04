@@ -38,7 +38,7 @@ function effective(history,m){
  const start=Object.keys(history||{}).filter(k=>k<=m).sort().pop();
  return start?history[start]:undefined;
 }
-function platformPrice(item,p,m){return item?(effective(db.priceTerms?.[JSON.stringify([item[0],p])],m)??item[5]):''}
+function platformPrice(item,p,m){return item?(effective(db.priceTerms?.[JSON.stringify([item[0],p])],m)??''):''}
 function vendorAt(v,p,m){return {...v,...effective(v.contracts?.[p],m)}}
 function partners(){
  const sellers=new Map(data.map(x=>[x[0],x[2]]));
@@ -65,7 +65,7 @@ function priceForm(i){
  const form=el('edit');function load(){form.elements.price.value=platformPrice(item,form.elements.p.value,form.elements.start.value)}
  form.elements.p.onchange=load;form.elements.start.onchange=load;load();
 }
-function rows(){const shares=warehouseShares();return db.entries.filter(r=>r.platform===platform&&inPeriod(r.month)).map(r=>{if(shares.has(r.id))r={...r,storage:shares.get(r.id)};let param=db.params[r.month],fx=param.platformFx?.[platform]??param.fx;let item=product(r.sku);r={...r,vendorShip:rowMode(r)===shipModes[2]};if(r.priceSource==="catalog")r={...r,u:platformPrice(item,platform,r.month)};let [,name,v,c]=item,vs=vendorAt(db.vendors.find(x=>x.name===v),platform,r.month),base=r.u*r.q*r.vr/100*fx,rev=Math.max(0,base-r.disc*fx),cost=c*(r.vr/100)*r.q*(vs.mode==='代銷抽成'?1-vs.rate/100:1),fee=rev*param.rates[platforms.indexOf(platform)]/100,payer=feePayer(vs,r.month),vendorFee=payer==='廠商'?fee:0,pc=r.points*fx,direct=rowMode(r)===shipModes[0],pending=(!direct&&r.ship===null)||r.storage===null,profit=rev-cost-(fee-vendorFee)-pc-(direct||r.vendorShip?0:r.ship)-r.storage;return {...r,name,v,rev,cost,fee,payer,vendorFee,pc,pending,profit,fx,settlementMode:vs.mode,commission:vs.rate}})}
+function rows(){const shares=warehouseShares();return db.entries.filter(r=>r.platform===platform&&inPeriod(r.month)).map(r=>{if(shares.has(r.id))r={...r,storage:shares.get(r.id)};let param=db.params[r.month],fx=param.platformFx?.[platform]??param.fx;let item=product(r.sku);r={...r,vendorShip:rowMode(r)===shipModes[2]};if(r.priceSource==="catalog")r={...r,u:platformPrice(item,platform,r.month)===''?(item[5]??r.u):platformPrice(item,platform,r.month)};let [,name,v,c]=item,vs=vendorAt(db.vendors.find(x=>x.name===v),platform,r.month),base=r.u*r.q*r.vr/100*fx,rev=Math.max(0,base-r.disc*fx),cost=c*(r.vr/100)*r.q*(vs.mode==='代銷抽成'?1-vs.rate/100:1),fee=rev*param.rates[platforms.indexOf(platform)]/100,payer=feePayer(vs,r.month),vendorFee=payer==='廠商'?fee:0,pc=r.points*fx,direct=rowMode(r)===shipModes[0],pending=(!direct&&r.ship===null)||r.storage===null,profit=rev-cost-(fee-vendorFee)-pc-(direct||r.vendorShip?0:r.ship)-r.storage;return {...r,name,v,rev,cost,fee,payer,vendorFee,pc,pending,profit,fx,settlementMode:vs.mode,commission:vs.rate}})}
 let batchText='';
 function batchOrders(text){return new Set(text.trim().split(/[\s,，、;；]+/u).filter(Boolean))}
 let orderView='all';
@@ -195,7 +195,7 @@ function renderSelectedMonthlyDetail(r){
 el('detail').innerHTML='<h2>明細核對</h2>'+(r?'<p class="link">'+esc(r.order)+'</p><h3>'+esc(r.name)+'</h3><small>'+esc(r.sku)+' · '+esc(r.v)+'</small><hr>'+line('折扣活動',esc(r.campaign)||'—')+line('備註',esc(r.note)||'—')+line('日幣單價 × 件數','¥'+n(r.u)+' × '+r.q)+line('適用月結匯率',r.fx)+line('廠商結算方式',esc(r.settlementMode)+(r.settlementMode==='代銷抽成'?' '+n(r.commission)+'%':''))+line('廠商折數／我方折扣',r.vr+'%／¥'+n(r.disc))+line('折後銷售額',nt(r.rev))+'<hr>'+line('減：平台手續費（'+r.payer+'負擔）',nt(r.fee))+line('扣平台費後銷售額',nt(r.rev-r.fee))+'<hr>'+line('減：商品貨款（扣回平台費後）',nt(r.cost-r.vendorFee))+'<small>商品成本 '+nt(r.cost)+' − 廠商負擔平台費 '+nt(r.vendorFee)+'</small>'+line('點數成本',nt(r.pc))+line('運費方式',rowMode(r)+(followsShipCatalog(r)?'（跟隨商品主檔）':r.shipSource==='manual'?'（本筆指定）':''))+line('我方運費',rowMode(r)===shipModes[0]?nt(0):r.ship===null?'待帳':nt(r.vendorShip?0:r.ship))+line('應付商品貨款（含運費扣回）',r.vendorShip&&r.ship===null?'待帳':nt(r.cost-r.vendorFee-(r.vendorShip?r.ship:0)))+line(isJP(product(r.sku))?'分攤倉儲費（日本出貨免計）':'分攤倉儲費',r.storage===null?'待帳':nt(r.storage))+'<div class="total">'+line('此商品列利潤',r.pending?'待帳':nt(r.profit))+'</div>'+line('單件利潤',r.pending?'—':nt(r.profit/r.q))+line('利潤率',r.pending||!r.rev?'—':pct(r.profit/r.rev))+orderProfitLine(r)+'<button class="primary" type="button" data-detail-edit>編輯明細</button>':'沒有符合條件的明細。');if(r)el('detail').querySelector('[data-detail-edit]').onclick=()=>entry(r)}
 const fields=[['order','訂單編號'],['sku','SKU管理編號'],['u','日幣單價'],['q','數量'],['vr','廠商折數(倍率)'],['disc','我方折扣(JPY)'],['campaign','折扣活動名稱'],['note','備註'],['points','點數成本(JPY)'],['shipment','出貨單號'],['ship','分攤運費(TWD)'],['storage','分攤倉儲費(TWD)'],['vendorShip','運費負擔方']];
 const nums=['u','q','vr','disc','points','ship','storage'];
-function validate(r){if(String(r.disc??'').trim()==='')r.disc=0;if(String(r.points??'').trim()==='')r.points=0;if(!r.order.trim()||!product(r.sku))throw Error('請填訂單編號並使用商品資料庫中已有的 SKU。');if(r.u==='')r.u=product(r.sku)[5];for(let k of nums){if((k==='ship'||k==='storage')&&(r[k]===''||r[k]===null)){r[k]=null;continue}if(String(r[k]).trim()===''||!Number.isFinite(+r[k])||+r[k]<0)throw Error(fields.find(([key])=>key===k)[1]+' 須填非負數字。');r[k]=+r[k]}if(r.vr>1)throw Error('廠商折數須介於 0 到 1，無折扣填 1，九折填 0.9。');if(r.q<1||!Number.isInteger(r.q))throw Error('數量須為正整數。');r.vr*=100;setMode(r,r.vendorShip);return r}
+function validate(r,m=month){if(String(r.disc??'').trim()==='')r.disc=0;if(String(r.points??'').trim()==='')r.points=0;if(!r.order.trim()||!product(r.sku))throw Error('請填訂單編號並使用商品資料庫中已有的 SKU。');if(r.u==='')r.u=platformPrice(product(r.sku),platform,m);if(r.u==='')throw Error('此平台尚未設定售價，請先建檔或指定成交價。');for(let k of nums){if((k==='ship'||k==='storage')&&(r[k]===''||r[k]===null)){r[k]=null;continue}if(String(r[k]).trim()===''||!Number.isFinite(+r[k])||+r[k]<0)throw Error(fields.find(([key])=>key===k)[1]+' 須填非負數字。');r[k]=+r[k]}if(r.vr>1)throw Error('廠商折數須介於 0 到 1，無折扣填 1，九折填 0.9。');if(r.q<1||!Number.isInteger(r.q))throw Error('數量須為正整數。');r.vr*=100;setMode(r,r.vendorShip);return r}
 function modal(title,html,submit){let d=el('dialog');d.innerHTML='<form id="edit"><h2>'+title+'</h2>'+html+'<p id="err" style="color:#ab4000"></p><div class="filters"><button type="button" onclick="el(\'dialog\').close()">取消</button><button class="primary">儲存</button></div></form>';d.showModal();el('edit').onsubmit=async e=>{e.preventDefault();try{submit(Object.fromEntries(new FormData(e.target)));await save();d.close();render()}catch(ex){el('err').textContent=ex.message}}}
 function promptEntry(title,html){
  const d=el('dialog');d.innerHTML='<h2>'+title+'</h2><div class="section">'+html+'</div><button type="button" onclick="this.closest(&quot;dialog&quot;).close()">關閉</button>';if(plan.skipped.length)el('monthlyErrors').onclick=()=>downloadErrors(plan,file.name);d.showModal()
@@ -208,7 +208,7 @@ function startManualEntry(){
  entry()
 }
 function chooseEntryMonth(){let input=el('entryMonth');if(!input.reportValidity())return;month=input.value;periodMode='單月';el('dialog').close();render();startManualEntry()}
-function entry(old){let r=old?{...old,vr:old.vr/100}:{u:'',q:1,vr:1,disc:0,points:0};modal(old?'修改月結明細':'手動建立月結明細','<small>'+platform+' · '+(old?.month||month)+'　｜　運費與倉儲留空代表待帳</small><label>日幣單價來源<select name="priceSource" onchange="if(this.value===&quot;catalog&quot;)this.form.elements.u.value=platformPrice(product(this.form.elements.sku.value),platform,&quot;'+(old?.month||month)+'&quot;)"><option value="catalog">跟隨商品主檔</option><option value="manual" '+(old&&old.priceSource!=='catalog'?'selected':'')+'>指定成交價</option></select></label>'+fields.map(([k,h])=>'<label>'+h+(k==='sku'?'<input name="sku" list="skuItems" autocomplete="off" placeholder="輸入 SKU 編號" required value="'+esc(r.sku)+'" oninput="const item=product(this.value);this.form.elements.vendorShip.value=followSKU;this.form.elements.u.value=platformPrice(item,platform,&quot;'+(old?.month||month)+'&quot;);this.form.elements.priceSource.value=&quot;catalog&quot;"><datalist id="skuItems">'+data.map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</datalist>' :k==='vendorShip'?'<select name="vendorShip">'+opts([followSKU,...shipModes],old?modeInput(old):followSKU)+'</select>':'<input name="'+k+'" '+(k==='u'?'oninput="this.form.elements.priceSource.value=&quot;manual&quot;" ':'')+(nums.includes(k)?'type="number" step="any" min="0"':'')+' value="'+esc(r[k])+'">')+'</label>').join(''),v=>{if(v.priceSource==='catalog')v.u='';let x={...validate(v),platform,month:old?.month||month,id:old?.id||crypto.randomUUID()};if(old&&old.order===x.order&&old.sku===x.sku)x.shipOverride=!!db.entries.find(e=>e.id===old.id)?.shipOverride||old.ship!==x.ship;if(old)db.entries[db.entries.findIndex(e=>e.id===old.id)]=x;else db.entries.push(x);syncBills(db,new Set([freightKey(x),...(old?[freightKey(old)]:[])]));selected=x.id;pendingOnly=false;query='';vendor=''})}
+function entry(old){let r=old?{...old,vr:old.vr/100}:{u:'',q:1,vr:1,disc:0,points:0};modal(old?'修改月結明細':'手動建立月結明細','<small>'+platform+' · '+(old?.month||month)+'　｜　運費與倉儲留空代表待帳</small><label>日幣單價來源<select name="priceSource" onchange="if(this.value===&quot;catalog&quot;)this.form.elements.u.value=platformPrice(product(this.form.elements.sku.value),platform,&quot;'+(old?.month||month)+'&quot;)"><option value="catalog">跟隨商品主檔</option><option value="manual" '+(old&&old.priceSource!=='catalog'?'selected':'')+'>指定成交價</option></select></label>'+fields.map(([k,h])=>'<label>'+h+(k==='sku'?'<input name="sku" list="skuItems" autocomplete="off" placeholder="輸入 SKU 編號" required value="'+esc(r.sku)+'" oninput="const item=product(this.value);this.form.elements.vendorShip.value=followSKU;this.form.elements.u.value=platformPrice(item,platform,&quot;'+(old?.month||month)+'&quot;);this.form.elements.priceSource.value=&quot;catalog&quot;"><datalist id="skuItems">'+data.map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</datalist>' :k==='vendorShip'?'<select name="vendorShip">'+opts([followSKU,...shipModes],old?modeInput(old):followSKU)+'</select>':'<input name="'+k+'" '+(k==='u'?'oninput="this.form.elements.priceSource.value=&quot;manual&quot;" ':'')+(nums.includes(k)?'type="number" step="any" min="0"':'')+' value="'+esc(r[k])+'">')+'</label>').join(''),v=>{if(v.priceSource==='catalog')v.u='';let x={...validate(v,old?.month||month),platform,month:old?.month||month,id:old?.id||crypto.randomUUID()};if(old&&old.order===x.order&&old.sku===x.sku)x.shipOverride=!!db.entries.find(e=>e.id===old.id)?.shipOverride||old.ship!==x.ship;if(old)db.entries[db.entries.findIndex(e=>e.id===old.id)]=x;else db.entries.push(x);syncBills(db,new Set([freightKey(x),...(old?[freightKey(old)]:[])]));selected=x.id;pendingOnly=false;query='';vendor=''})}
 function feePayer(v,m){
  const scoped=effective(v.platformPayers?.[platform],m);if(scoped)return scoped;
  const start=Object.keys(v.feeTerms||{}).filter(k=>k<=m).sort().pop();
@@ -258,7 +258,7 @@ function monthlyImportPlan(text){
  
  if(existing&&existing.platform!==platform)problems.push('明細 ID 屬於其他平台');
  if(!r.vendorShip&&j>=0)r.vendorShip=modeInput(entries[j]);
- try{validate(r)}catch(e){if(!/請填訂單編號|運費負擔方/.test(e.message))problems.push(e.message)}
+ try{if(existing&&r.priceSource==="catalog"&&platformPrice(product(r.sku),platform,m)==="")r.u=product(r.sku)?.[5]??existing.u;validate(r,m)}catch(e){if(!/請填訂單編號|運費負擔方/.test(e.message))problems.push(e.message)}
  if(problems.length){skipped.push([i+2,r.order||'（空白）',r.sku||'（空白）',problems.join('；')]);return}
  const record={...r,id,platform,month:m};if(j>=0&&entries[j].order===r.order&&entries[j].sku===r.sku)record.shipOverride=!!entries[j].shipOverride;if(j<0)entries.push(record);else entries[j]=record;accepted++
  });
@@ -412,8 +412,8 @@ const schemas={product:['SKU管理編號','專案類型','廠商名','商品名'
 const costHeaders=['平台','結算月份','廠商名','商品結算額','代付運費扣回','代付倉儲扣回','調整額','廠商負擔平台手續費','最終應付'];schemas.cost=costHeaders;
 function costRows(){let rs=rows(),out=[];for(let m of Object.keys(db.params).filter(inPeriod).sort()){for(let v of db.vendors){let a=rs.filter(r=>r.month===m&&r.v===v.name),x=db.vendorCosts.find(x=>x.platform===platform&&x.month===m&&x.vendor===v.name);if(!a.length&&!x)continue;let cost=sum(a,'cost'),ship=sum(a.filter(r=>r.vendorShip),'ship'),storage=x?.storage||0,adjust=x?.adjust||0;out.push([platform,m,v.name,+cost.toFixed(2),+ship.toFixed(2),storage,adjust,+sum(a,'vendorFee').toFixed(2),+(cost-ship-storage-sum(a,'vendorFee')+adjust).toFixed(2)])}}return out}
 function transferTools(){let kinds=page===0?[['product','商品主檔']]:page===2?(logisticsTab==='warehouse'?[['warehouse','共用倉儲月帳單']]:[['log','運費與倉儲明細']]):[['cost','廠商成本對帳'],['vendor','廠商主檔']];return ' <select aria-label="CSV 資料類型" id="kind">'+kinds.map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select> <button onclick="el(\'transfer\').click()">↑ 匯入 CSV</button> <button onclick="downloadTable(el(\'kind\').value)">↓ 匯出 CSV</button><input id="transfer" hidden type="file" accept=".csv" onchange="uploadTable(this.files[0],el(\'kind\').value);this.value=String()">'}
-function tableValues(kind){if(kind==='warehouse')return warehouseHistory();if(kind==='cost')return costRows();if(kind==='vendor')return db.vendors.map(v=>[v.project,v.name,v.mode,v.rate,v.note]);if(kind==='product')return data.map(([sku,name,v,c,w,u,q,o])=>[sku,project(v),v,name,c,u,o||'台灣',w,isJP(product(sku))?skuMode(product(sku)):'' ]);return rows().map(r=>[platform,r.month,r.id,r.order,r.shipment,r.sku,r.ship,r.storage,modeInput(r)])}
-function downloadTable(kind){let csv=[schemas[kind],...tableValues(kind)].map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');let a=document.createElement('a'),url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download=({product:'商品主檔',vendor:'廠商主檔',cost:'廠商成本',warehouse:'共用倉儲月帳單',log:'運費與倉儲'})[kind]+(['cost','log'].includes(kind)?'_'+platform+'_'+periodLabel():'')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function tableValues(kind){if(kind==='warehouse')return warehouseHistory();if(kind==='cost')return costRows();if(kind==='vendor')return db.vendors.map(v=>[v.project,v.name,v.mode,v.rate,v.note]);if(kind==='product')return data.filter(eligible).map(([sku,name,v,c,w,u,q,o])=>[sku,project(v),v,name,c,o||'台灣',w,isJP(product(sku))?skuMode(product(sku)):'',pmValue(),...priceColumns().map(col=>platformPrice(product(sku),col,pmValue())) ]);return rows().map(r=>[platform,r.month,r.id,r.order,r.shipment,r.sku,r.ship,r.storage,modeInput(r)])}
+function downloadTable(kind){let csv=[kind==='product'?[...schemas.product.filter(k=>k!=='日幣單價'),'生效月份',...priceColumns()]:schemas[kind],...tableValues(kind)].map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');let a=document.createElement('a'),url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download=({product:'商品主檔',vendor:'廠商主檔',cost:'廠商成本',warehouse:'共用倉儲月帳單',log:'運費與倉儲'})[kind]+(['cost','log'].includes(kind)?'_'+platform+'_'+periodLabel():'')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function productNumber(raw,field){
  let value=raw.normalize('NFKC').trim(),factor=1;
  if(field==='台幣供應價')value=value.replace(/^(?:NT\$|TWD)\s*/i,'');
@@ -431,7 +431,7 @@ function applyTable(text,kind){
  if(!raw)throw Error(label+'：CSV 是空白的。');
  const normalize=h=>h.normalize('NFKC').replace(/\s+/g,'').toLowerCase();
  const header=raw.map(normalize),indices=schemas[kind].map(h=>header.indexOf(normalize(h)));
- const missing=schemas[kind].filter((name,i)=>indices[i]<0&&name!=='日本國內運費負擔方式'&&name!=='廠商負擔平台手續費');
+ const missing=schemas[kind].filter((name,i)=>indices[i]<0&&!(kind==='product'&&name==='日幣單價')&&name!=='日本國內運費負擔方式'&&name!=='廠商負擔平台手續費');
  if(missing.length)throw Error(label+'缺少欄位：'+missing.join('、')+'。請確認選取的分頁與匯入類型。');
  if(!lines.length)throw Error(label+'：已辨識欄名，但第 2 列起沒有資料。請填寫至少一筆後再匯入。');
 
@@ -443,7 +443,10 @@ function applyTable(text,kind){
  if(row.length!==raw.length)throw Error("欄數與標題不一致。含千分位逗號的值請用 CSV 雙引號包住，或移除千分位。");
  const a=indices.map(j=>(row[j]??'').trim());
  if(kind==='warehouse'){const [m,total]=a;if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw Error('月份請填 YYYY-MM');const cost=number(total);if(cost>999999999||Math.abs(cost*100-Math.round(cost*100))>0.00001)throw Error('請填有效的台幣金額，最多兩位小數。');unique(m);draft.warehouseBills??={};draft.warehouseBills[m]=cost}
- else if(kind==='product'){let [sku,projectName,v,name,c,u,origin,w]=a,master=draft.vendors.find(x=>x.name===v);if(!sku||!name||!origin||!master)throw Error('需填寫 SKU、商品名、發貨地及已建檔的廠商。');if(projectName&&projectName!==(master.project||'未分類'))throw Error('專案分類請先於廠商主檔更新。');unique(sku);let idx=catalog.findIndex(p=>p[0]===sku),p=[sku,name,v,productNumber(c,"台幣供應價"),productNumber(w,"商品淨重(g)"),productNumber(u,"日幣單價"),catalog[idx]?.[6]||1,origin,a[8]||catalog[idx]?.[8]||''];if(p[8]&&!shipModes.includes(p[8]))throw Error('日本國內運費方式無效');if(idx<0)catalog.push(p);else catalog[idx]=p}
+ else if(kind==='product'){let [sku,projectName,v,name,c,u,origin,w]=a,master=draft.vendors.find(x=>x.name===v);if(!sku||!name||!origin||!master)throw Error('需填寫 SKU、商品名、發貨地及已建檔的廠商。');if(projectName&&projectName!==(master.project||'未分類'))throw Error('專案分類請先於廠商主檔更新。');unique(sku);let idx=catalog.findIndex(p=>p[0]===sku),p=[sku,name,v,productNumber(c,"台幣供應價"),productNumber(w,"商品淨重(g)"),catalog[idx]?.[5]??null,catalog[idx]?.[6]||1,origin,a[8]||catalog[idx]?.[8]||''];if(p[8]&&!shipModes.includes(p[8]))throw Error('日本國內運費方式無效');const val=k=>(row[header.indexOf(normalize(k))]||'').trim(),m=val('生效月份')||pmValue();
+ const pairs=platforms.filter(col=>val(col)!=='').map(col=>[col,productNumber(val(col),'平台售價')]);
+ if(!pairs.length&&u&& !platforms.some(col=>header.includes(normalize(col))))pairs.push([platform,productNumber(u,'日幣單價')]);
+ if(!pairs.length&&idx<0)throw Error('新商品請至少填一個平台售價。');if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw Error('生效月份無效。');setPrices(draft,sku,m,pairs);if(idx<0)catalog.push(p);else catalog[idx]=p}
  else if(kind==='vendor'){let [project,name,mode,rate,note]=a;if(!name||project&&!draft.projects.includes(project)||!['代銷抽成','固定供應價'].includes(mode)||number(rate)>100)throw Error('請確認廠商、專案、結算方式與抽成率。');unique(name);let idx=draft.vendors.findIndex(v=>v.name===name),v={name,project,mode,rate:+rate,note};if(idx<0)draft.vendors.push(v);else draft.vendors[idx]={...draft.vendors[idx],...v}}
  else{let [p,m]=a;if(p!==platform||!inPeriod(m)||!db.params[m])throw Error('請確認平台、所選期間與月結參數。');
  if(kind==='log'){let [,,id,order,shipment,sku,ship,storage,payer]=a;unique(id);let e=draft.entries.find(x=>x.id===id&&x.platform===p&&x.month===m&&x.order===order&&x.sku===sku);if(!e||!['我方','廠商',followSKU,...shipModes].includes(payer))throw Error('明細識別資料或運費負擔方有誤。');Object.assign(e,{shipOverride:true,shipment,ship:ship===''?null:number(ship),storage:storage===''?null:number(storage),});setMode(e,payer)}
@@ -453,7 +456,7 @@ function applyTable(text,kind){
  if(!report.accepted)return report;
  if(kind==='product'){linkLegacy(draft,catalog.filter(p=>{const old=product(p[0]);return old&&(skuMode(old)!==skuMode(p)||isJP(old)!==isJP(p))}));draft.catalog=catalog;data.splice(0,data.length,...catalog)}db=draft;if(kind==='product')syncBills(db);return report
 }
-async function uploadTable(file,kind){if(!file)return;try{const report=applyTable(await file.text(),kind);if(report.accepted){await save();render()}showImportReport(report,file.name)}catch(e){alert(e.message)}}
+async function uploadTable(file,kind){if(!file)return;try{const text=await file.text(),report=kind==='prices'?priceFile(text):applyTable(text,kind);if(report.accepted){await save();render()}showImportReport(report,file.name)}catch(e){alert(e.message)}}
 
 function inputRow(title,name,value,type='text',locked=false){
  const numeric=type==='number'?' min="0" step="any"':'';
@@ -465,11 +468,12 @@ function productForm(i){
  modal(old.length?'編輯商品':'新增商品',
  inputRow('SKU 管理編號','sku',old[0],'text',!!old.length)+inputRow('完整商品名','name',old[1])+
  '<label>廠商<select name="vendor">'+opts(vendors,old[2])+'</select></label>'+
- inputRow('台幣供應價','cost',old[3],'number')+inputRow('日幣單價','price',old[5],'number')+
+ inputRow('台幣供應價','cost',old[3],'number')+'<small>平台售價自 '+esc(pmValue())+' 生效，建檔至少填一個。</small>'+platforms.map((p,j)=>'<label>'+esc(p)+'（JPY）<input type="number" min="0" step="any" name="price'+j+'" value="'+platformPrice(old,p,pmValue())+'"></label>').join('')+
  inputRow('發貨地','origin',old[7]||'台灣')+inputRow('商品淨重（g）','weight',old[4],'number')+'<label>日本國內運費<select name="jp"><option value="">依發貨地預設</option>'+opts(shipModes,old[8])+'</select></label>',
  v=>{const sku=v.sku.trim();if(!sku||!v.name.trim()||!v.origin.trim())throw Error('請填寫商品識別資料。');
  if(data.some((x,j)=>x[0]===sku&&j!==i))throw Error('此 SKU 已建檔。');
- const next=[sku,v.name.trim(),v.vendor,+v.cost,+v.weight,+v.price,old[6]||1,v.origin.trim(),v.jp];
+ const pairs=platforms.flatMap((col,j)=>v['price'+j]===''?[]:[[col,Number(v['price'+j])]]);if(!old.length&&!pairs.length)throw Error('請至少填寫一個平台售價。');setPrices(db,sku,pmValue(),pairs.filter(([col,price])=>!old.length||platformPrice(old,col,pmValue())!==price));
+ const next=[sku,v.name.trim(),v.vendor,+v.cost,+v.weight,old[5]??null,old[6]||1,v.origin.trim(),v.jp];
  if(old.length&&(skuMode(old)!==skuMode(next)||isJP(old)!==isJP(next)))linkLegacy(db,[old]);if(old.length)data[i]=next;else data.push(next);db.catalog=data.slice();syncBills(db)})
 }
 async function removeMaster(kind,i){
@@ -480,7 +484,20 @@ async function removeMaster(kind,i){
  if(isProduct){data.splice(i,1);db.catalog=data.slice()}else db.vendors.splice(i,1);
  try{await save()}finally{render()}
 }
+function orderFreightForm(){
+ modal('新增運費紀錄 · '+esc(platform),'<label>訂單編號<input required name="order" placeholder="輸入完整訂單編號"></label><label>訂單商品<select required name="id"></select></label><small id="orderMatch"></small>'+inputRow('出貨單號','shipment','')+inputRow('此列分攤運費（TWD）','amount','','number')+'<label>運費負擔方式<select name="payer">'+opts([followSKU,...shipModes],followSKU)+'</select></label>',v=>{
+ const row=db.entries.find(r=>r.platform===platform&&r.order===v.order.trim()&&r.id===v.id);
+ if(!row)throw Error('請選擇訂單商品。');row.ship=Number(v.amount);row.shipOverride=true;row.shipment=v.shipment.trim();setMode(row,v.payer);
+ });
+ const f=el('edit').elements;
+ function select(){const row=db.entries.find(r=>r.id===f.id.value);f.amount.value=row?.ship??'';f.shipment.value=row?.shipment??'';f.payer.value=row?modeInput(row):followSKU;el('edit').querySelector('.primary').disabled=!row}
+ function match(){const orders=db.entries.filter(r=>r.platform===platform&&r.order===f.order.value.trim());
+ f.id.replaceChildren(new Option('請選擇商品',''),...orders.map(r=>new Option([r.month,r.sku,product(r.sku)?.[1],r.q+' 件',r.ship!=null?'已登錄':''].filter(Boolean).join(' ／ '),r.id)));
+ el('orderMatch').textContent=orders.length?'符合 '+orders.length+' 列商品':f.order.value?'此平台查無完整訂單編號':'請先輸入訂單編號';select()}
+ f.order.oninput=match;f.id.onchange=select;match();f.order.focus()
+}
 function costForm(field,index){
+ if(field==='ship'&&index===undefined)return orderFreightForm();
  const shipping=field==='ship',name=shipping?'運費':'倉儲費',editing=index!==undefined;
  const available=editing?[db.entries[index]]:rows().filter(r=>r[field]===null);
  if(!available.length)return alert('目前期間的訂單商品皆已有'+name+'。可直接編輯，或先在月結明細建立訂單商品。');
@@ -514,16 +531,43 @@ function filterCatalog(){
  const filters=[productFilters.sku,productFilters.project,productFilters.vendor].map(norm);
  const rows=document.querySelectorAll('.productGrid tbody tr');let shown=0;
  for(const row of rows){
-  const visible=(!jpOnly||!row.querySelector('.jpPick').disabled)&&[1,3,4].every((column,i)=>norm(row.cells[column].textContent).includes(filters[i]));
+  const visible=eligible(data[Number(row.querySelector('.jpPick').value)]);
   row.hidden=!visible;if(!visible)row.querySelector('.jpPick').checked=false;if(visible)shown++;
  }
  jpCount();count.textContent='符合 '+shown+'／'+rows.length+' 筆';
 }
-function resetCatalogFilters(){jpOnly=false;el('jpOnly').checked=false;for(const input of document.querySelectorAll('[data-catalog-filter]')){productFilters[input.dataset.catalogFilter]='';input.value=''}filterCatalog()}
+function resetCatalogFilters(){pricePlatform='';priceSourceFilter='';jpOnly=false;el('jpOnly').checked=false;for(const input of document.querySelectorAll('[data-catalog-filter]')){productFilters[input.dataset.catalogFilter]='';input.value=''}render()}
+let pricePlatform='',priceSourceFilter='',priceMonth='';
+function pmValue(){return priceMonth||month}
+function priceColumns(){return pricePlatform?[pricePlatform]:platforms}
+function eligible(p){
+ const norm=x=>String(x??'').normalize('NFKC').trim().toLowerCase();
+ return (!jpOnly||isJP(p))&&[[p[0]+' '+p[1],productFilters.sku],[project(p[2]),productFilters.project],[p[2],productFilters.vendor]].every(([v,f])=>norm(v).includes(norm(f)))&&priceColumns().some(col=>!priceSourceFilter||(platformPrice(p,col,pmValue())===''?'未設定':'已設定')===priceSourceFilter);
+}
+function setPrices(state,sku,m,pairs){
+ state.priceTerms??={};for(const [col,v] of pairs){const k=JSON.stringify([sku,col]);state.priceTerms[k]={...state.priceTerms[k],[m]:v}}
+}
+function priceFile(fileText){
+ const [head,...records]=parseCSV(fileText);if(!head||!records.length)throw Error('請使用下載的欄名並提供至少一筆資料。');
+ const cols=platforms.filter(p=>head.includes(p));if(!head.includes('SKU管理編號')||!head.includes('生效月份')||!cols.length||new Set(head).size!==head.length)throw Error('需包含 SKU管理編號、生效月份與至少一個平台欄位。');
+ const report=importReport(head,records),seen=new Set();
+ records.forEach((row,i)=>{try{
+ const get=h=>(row[head.indexOf(h)]||'').trim(),sku=get('SKU管理編號'),m=get('生效月份');
+ if(row.length!==head.length||!product(sku)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw Error('請確認欄數、SKU 與生效月份。');
+ const pairs=cols.filter(col=>get(col)!=='').map(col=>[col,productNumber(get(col),'平台售價')]);
+ if(!pairs.length)throw Error('沒有填寫平台售價。');
+ const keys=pairs.map(([col])=>JSON.stringify([sku,m,col]));if(keys.some(k=>seen.has(k)))throw Error('檔案內重複的 SKU、月份與平台。');
+ setPrices(db,sku,m,pairs);keys.forEach(k=>seen.add(k));
+ }catch(e){report.reject(i,e.message)}});return report;
+}
+function exportPrices(){
+ const cols=priceColumns(),csv=[['SKU管理編號','生效月份','商品名',...cols],...data.filter(eligible).map(p=>[p[0],pmValue(),p[1],...cols.map(c=>platformPrice(p,c,pmValue()))])];
+ const url=URL.createObjectURL(new Blob(['\ufeff'+csv.map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='平台售價_'+pmValue()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
 function productPage(){
  const controls=Object.entries({project:'專案類型',sku:'SKU 管理編號',vendor:'廠商'}).map(([key,label])=>'<label>'+label+' <input type="search" data-catalog-filter="'+key+'" placeholder="輸入關鍵字" value="'+esc(productFilters[key])+'" oninput="productFilters[this.dataset.catalogFilter]=this.value;filterCatalog()"></label>').join('');
  requestAnimationFrame(filterCatalog);
- return '<section class="card pad section filters">'+controls+'<button onclick="resetCatalogFilters()">清除篩選</button><small id="catalogCount" aria-live="polite"></small></section>'+section('商品主檔　<small>'+data.length+' 個 SKU</small>','<label><input type="checkbox" id="jpOnly" '+(jpOnly?'checked':'')+' onchange="jpOnly=this.checked;filterCatalog()"> 只顯示 JP 商品（'+data.filter(isJP).length+'）</label> <button id="jpBulk" disabled onclick="bulkShipMode()">修改勾選 JP 商品運費方式</button><div class="productGrid">'+rail(table(['<input type="checkbox" id="jpAll" aria-label="全選目前顯示的 JP 商品" onchange="activeJP().forEach(b=>b.checked=this.checked);jpCount()">','SKU 管理編號','商品名','專案類型','廠商','供應價／件','日幣單價／件','發貨地','商品淨重','日本國內運費','操作'],data.map(([sku,name,v,c,w,price,q,o],i)=>{let chars=Array.from(name);return ['<input class="jpPick" type="checkbox" aria-label="勾選 '+esc(sku)+'" value="'+i+'" '+(isJP(data[i])?'':'disabled title="限 JP 商品"')+' onchange="jpCount()">',esc(sku),'<span title="'+esc(name)+'">'+esc(chars.slice(0,20).join(''))+(chars.length>20?'…':'')+'</span>',esc(project(v)),esc(v),nt(c),'¥'+n(price),esc(o||'台灣'),n(w)+' g',isJP(data[i])?skuMode(data[i]):'—','<button onclick="priceForm('+i+')">平台售價</button>'+ops('productForm('+i+')',"removeMaster('product',"+i+")")]})),false)+'</div>')}
+ return '<section class="card pad section filters">'+controls+'<label>生效月份<input type="month" value="'+esc(pmValue())+'" onchange="if(this.value){priceMonth=this.value;render()}"></label><label>顯示平台<select onchange="pricePlatform=this.value;render()"><option value="">全部平台</option>'+opts(platforms,pricePlatform)+'</select></label><label>售價來源<select onchange="priceSourceFilter=this.value;render()"><option value="">全部</option>'+opts(['已設定','未設定'],priceSourceFilter)+'</select></label><button onclick="resetCatalogFilters()">清除篩選</button><small id="catalogCount" aria-live="polite"></small></section>'+section('商品主檔　<small>'+data.length+' 個 SKU</small>','<button onclick="exportPrices()">匯出篩選售價 CSV</button> <button onclick="document.getElementById(&quot;priceUpload&quot;).click()">匯入平台售價 CSV</button><input id="priceUpload" hidden type="file" accept=".csv" onchange="uploadTable(this.files[0],&quot;prices&quot;);this.value=String()"> <label><input type="checkbox" id="jpOnly" '+(jpOnly?'checked':'')+' onchange="jpOnly=this.checked;filterCatalog()"> 只顯示 JP 商品（'+data.filter(isJP).length+'）</label> <button id="jpBulk" disabled onclick="bulkShipMode()">修改勾選 JP 商品運費方式</button><div class="productGrid">'+rail(table(['<input type="checkbox" id="jpAll" aria-label="全選目前顯示的 JP 商品" onchange="activeJP().forEach(b=>b.checked=this.checked);jpCount()">','SKU 管理編號','商品名','專案類型','廠商','供應價／件',...priceColumns().map(p=>p+' (JPY)'),'發貨地','商品淨重','日本國內運費','操作'],data.map(([sku,name,v,c,w,price,q,o],i)=>{let chars=Array.from(name);return ['<input class="jpPick" type="checkbox" aria-label="勾選 '+esc(sku)+'" value="'+i+'" '+(isJP(data[i])?'':'disabled title="限 JP 商品"')+' onchange="jpCount()">',esc(sku),'<span title="'+esc(name)+'">'+esc(chars.slice(0,20).join(''))+(chars.length>20?'…':'')+'</span>',esc(project(v)),esc(v),nt(c),...priceColumns().map(col=>{const value=platformPrice(data[i],col,pmValue());return value===''?'':'¥'+n(value)}),esc(o||'台灣'),n(w)+' g',isJP(data[i])?skuMode(data[i]):'—','<button onclick="priceForm('+i+')">平台售價</button>'+ops('productForm('+i+')',"removeMaster('product',"+i+")")]})),false)+'</div>')}
 let logisticsTab='ship',warehouseMonth='',freightQuery=['','',''];
 function logisticsTabs(){return '<div class="tabs">'+['ship','warehouse'].map((k,i)=>'<button class="'+(logisticsTab===k?'active':'')+'" onclick="logisticsTab=\''+k+'\';render()">'+['運費紀錄','倉儲紀錄'][i]+'</button>').join('')+'</div>'}
 function japanShippedSKUs(){return new Set(data.filter(isJP).map(p=>p[0]))}
