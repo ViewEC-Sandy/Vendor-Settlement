@@ -38,7 +38,11 @@ function effective(history,m){
  const start=Object.keys(history||{}).filter(k=>k<=m).sort().pop();
  return start?history[start]:undefined;
 }
-function platformPrice(item,p,m){return item?(effective(db.priceTerms?.[JSON.stringify([item[0],p])],m)??''):''}
+function platformPrice(item,p,m){
+ if(!item)return '';
+ const configured=effective(db.priceTerms?.[JSON.stringify([item[0],p])],m);
+ return configured??(p==='日本樂天'?(item[5]??''):'');
+}
 function vendorAt(v,p,m){return {...v,...effective(v.contracts?.[p],m)}}
 function partners(){
  const sellers=new Map(data.map(x=>[x[0],x[2]]));
@@ -445,7 +449,7 @@ function applyTable(text,kind){
  if(kind==='warehouse'){const [m,total]=a;if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw Error('月份請填 YYYY-MM');const cost=number(total);if(cost>999999999||Math.abs(cost*100-Math.round(cost*100))>0.00001)throw Error('請填有效的台幣金額，最多兩位小數。');unique(m);draft.warehouseBills??={};draft.warehouseBills[m]=cost}
  else if(kind==='product'){let [sku,projectName,v,name,c,u,origin,w]=a,master=draft.vendors.find(x=>x.name===v);if(!sku||!name||!origin||!master)throw Error('需填寫 SKU、商品名、發貨地及已建檔的廠商。');if(projectName&&projectName!==(master.project||'未分類'))throw Error('專案分類請先於廠商主檔更新。');unique(sku);let idx=catalog.findIndex(p=>p[0]===sku),p=[sku,name,v,productNumber(c,"台幣供應價"),productNumber(w,"商品淨重(g)"),catalog[idx]?.[5]??null,catalog[idx]?.[6]||1,origin,a[8]||catalog[idx]?.[8]||''];if(p[8]&&!shipModes.includes(p[8]))throw Error('日本國內運費方式無效');const val=k=>(row[header.indexOf(normalize(k))]||'').trim(),m=val('生效月份')||pmValue();
  const pairs=platforms.filter(col=>val(col)!=='').map(col=>[col,productNumber(val(col),'平台售價')]);
- if(!pairs.length&&u&& !platforms.some(col=>header.includes(normalize(col))))pairs.push([platform,productNumber(u,'日幣單價')]);
+ if(!pairs.length&&u&& !platforms.some(col=>header.includes(normalize(col))))pairs.push(['日本樂天',productNumber(u,'日幣單價')]);
  if(!pairs.length&&idx<0)throw Error('新商品請至少填一個平台售價。');if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw Error('生效月份無效。');setPrices(draft,sku,m,pairs);if(idx<0)catalog.push(p);else catalog[idx]=p}
  else if(kind==='vendor'){let [project,name,mode,rate,note]=a;if(!name||project&&!draft.projects.includes(project)||!['代銷抽成','固定供應價'].includes(mode)||number(rate)>100)throw Error('請確認廠商、專案、結算方式與抽成率。');unique(name);let idx=draft.vendors.findIndex(v=>v.name===name),v={name,project,mode,rate:+rate,note};if(idx<0)draft.vendors.push(v);else draft.vendors[idx]={...draft.vendors[idx],...v}}
  else{let [p,m]=a;if(p!==platform||!inPeriod(m)||!db.params[m])throw Error('請確認平台、所選期間與月結參數。');
