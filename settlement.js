@@ -273,9 +273,9 @@ function typeTik(input,m){
  if(form.priceSource.value==='catalog')form.u.value=platformPrice(item,platform,m);
 }
 function tikBills(r){
- if(!isTikTok(r.platform))return '';
+ if(!isTikTok(r.platform))return line('本列出貨單號',esc(r.shipment)||'待帳')+line('本列分攤運費',r.ship==null?'待帳':nt(r.ship));
  const bills=(db.freightCharges||[]).filter(b=>freightKey(r)===freightKey(b));
- return line('TikTok SKU ID',esc(r.tikId||product(r.sku)?.[9])||'—')+
+ return line('本列出貨單號',esc(r.shipment)||'待帳')+line('TikTok SKU ID',esc(r.tikId||product(r.sku)?.[9])||'—')+
  bills.map(b=>line('運單 '+esc(b.shipment),nt(b.cents/100))).join('')+
  line('訂單運費合計',bills.length?nt(bills.reduce((a,b)=>a+b.cents,0)/100):'待帳')+
  line('本列分攤運費',r.ship==null?'待帳':nt(r.ship));
@@ -364,6 +364,7 @@ function monthlyImportPlan(text){
  const missing=heads.slice(0,-5).filter(k=>!h.includes(k)&&!(isTikTok()&&k==='SKU管理編號'&&h.includes('SKU ID')));
  if(missing.length)throw Error('缺少欄名：'+missing.join('、'));
  if(!records.length)throw Error('只有標題，請從第 2 列起填入交易。');
+ const currentFreight=shipAmounts();
  const entries=db.entries.slice(),skipped=[];let accepted=0;
  records.forEach((a,i)=>{
  const get=k=>(a[h.indexOf(k)]??'').trim();
@@ -386,7 +387,15 @@ function monthlyImportPlan(text){
  if(!r.vendorShip&&j>=0)r.vendorShip=modeInput(entries[j]);
  try{if(existing&&r.priceSource==="catalog"&&platformPrice(product(r.sku),platform,m)==="")r.u=product(r.sku)?.[5]??existing.u;validate(r,m)}catch(e){if(!/請填訂單編號|運費負擔方/.test(e.message))problems.push(e.message)}
  if(problems.length){skipped.push([i+2,r.order||'（空白）',r.sku||'（空白）',problems.join('；')]);return}
- const record={...r,id,platform,month:m};if(j>=0&&entries[j].order===r.order&&entries[j].sku===r.sku)record.shipOverride=!!entries[j].shipOverride;if(j<0)entries.push(record);else entries[j]=record;accepted++
+ const record={...r,id,platform,month:m};
+ const sameLine=existing&&existing.order===r.order&&existing.sku===r.sku;
+ const priorCost=sameLine?(currentFreight.get(id)?.ship??existing.ship):null;
+ const changedCost=r.ship!==null&&(!sameLine||Math.abs(r.ship-(priorCost??-1))>0.000001);
+ const changedNumber=!!r.shipment&&r.shipment!==(sameLine?existing.shipment:'');
+ record.shipOverride=!!(sameLine&&existing.shipOverride)||changedCost||(changedNumber&&r.ship!==null);
+ if(changedNumber&&r.ship===null)record.trackingOverride=true;
+ else if(sameLine&&existing.trackingOverride&&r.shipment===existing.shipment)record.trackingOverride=true;
+ if(j<0)entries.push(record);else entries[j]=record;accepted++
  });
  return {entries,skipped,accepted,header,failedRows:skipped.map(row=>records[row[0]-2])}
 }
@@ -470,7 +479,7 @@ function syncBills(state,affected){
  for(const r of state.entries){const k=freightKey(r);if(!groups.has(k))continue;if(!orders.has(k))orders.set(k,[]);orders.get(k).push(r)}
  state.freightCharges=state.freightCharges.filter(b=>!groups.has(freightKey(b)));
  for(const [k,bills] of groups)state.freightCharges.push(...applyBills(bills,orders.get(k)||[],changes));
- state.entries=state.entries.map(r=>!r.shipOverride&&changes.has(r.id)?{...r,...changes.get(r.id)}:r);
+ state.entries=state.entries.map(r=>!r.shipOverride&&changes.has(r.id)?{...r,...changes.get(r.id),...(r.trackingOverride?{shipment:r.shipment}:{})}:r);
 }
 function assignShipment(index){
  const bill=db.freightCharges[index],targets=db.entries.filter(r=>freightKey(r)===freightKey(bill));
@@ -531,7 +540,7 @@ function allocateFreight(records, text){
  }
  return {changes,saved,report}
 }
-async function freight(file){if(!file)return;const m=month,p=platform;try{const text=await file.text();if(m!==month||p!==platform||page!==2)return;const {changes,saved,report}=allocateFreight(db.entries,text);if(report.accepted){db.freightCharges=saved;for(const e of db.entries)if(changes.has(e.id))Object.assign(e,changes.get(e.id),{shipOverride:false});await save();render()}showImportReport(report,file.name)}catch(e){el('freightResult').textContent=e.message+'　本次匯入未寫入。'}}
+async function freight(file){if(!file)return;const m=month,p=platform;try{const text=await file.text();if(m!==month||p!==platform||page!==2)return;const {changes,saved,report}=allocateFreight(db.entries,text);if(report.accepted){db.freightCharges=saved;for(const e of db.entries)if(changes.has(e.id)&&!e.shipOverride)Object.assign(e,changes.get(e.id),e.trackingOverride?{shipment:e.shipment}:{});await save();render()}showImportReport(report,file.name)}catch(e){el('freightResult').textContent=e.message+'　本次匯入未寫入。'}}
 let periodMode='單月',since=month,until=month,year=month.slice(0,4);
 function bounds(){return periodMode==='單月'?[month,month]:periodMode==='整年度'?[year+'-01',year+'-12']:[since,until]}
 function inPeriod(m){let [a,b]=bounds();return m>=a&&m<=b}
