@@ -247,15 +247,21 @@ function orderProfitLine(record){
 function renderSelectedMonthlyDetail(r){
  const panel=el('detail');
  if(!r){panel.innerHTML='<h2>明細核對</h2>沒有符合條件的明細。';return}
- const debit=v=>v==null?'待帳':(v>0?'−':v<0?'＋':'')+nt(Math.abs(v));
- const disclosure=(label,html)=>'<details class="detailGroup"><summary>'+label+'</summary>'+html+'</details>';
+ const group=(title,body,style='')=>'<section class="auditBox '+style+'"><h3>'+title+'</h3><div class="auditBody">'+body+'</div></section>';
+ const sub=body=>'<div class="auditSub">'+body+'</div>';
+ const amount=v=>v==null?'待帳':nt(v);
  const direct=rowMode(r)===shipModes[0],freight=direct||r.vendorShip?0:r.ship;
- const summary='<div class="total">'+line('此商品列利潤',r.pending?'待帳':nt(r.profit))+line('利潤率',r.pending||!r.rev?'—':pct(r.profit/r.rev))+line('單件利潤',r.pending?'—':nt(r.profit/r.q))+'</div>';
- const income=line('折後商品銷售額',nt(r.rev-(r.income||0)))+line('本列客付運費收入',nt(r.income||0))+line('本列總收入',nt(r.rev));
- const expenses=line('平台手續費（'+esc(r.payer)+'負擔）',debit(r.fee))+line('商品貨款（已扣回廠商負擔平台費）',debit(r.cost-r.vendorFee))+line('點數成本',debit(r.pc))+line('我方運費',debit(freight))+line(isJP(product(r.sku))?'分攤倉儲費（日本出貨免計）':'本列分攤倉儲費',debit(r.storage));
- const logistics=tikBills(r)+line('運費成本來源',esc(r.shipLabel))+line('運費方式',esc(rowMode(r))+(followsShipCatalog(r)?'（跟隨商品主檔）':''))+line('整單客付運費收入',nt(r.incomeTotal||0));
- const trade=line('折扣活動',esc(r.campaign)||'—')+line('備註',esc(r.note)||'—')+line('日幣單價 × 件數','¥'+n(r.u)+' × '+r.q)+line('適用月結匯率',r.fx)+line('廠商結算方式',esc(r.settlementMode)+(r.settlementMode==='代銷抽成'?' '+n(r.commission)+'%':''))+line('廠商折數／我方折扣',r.vr+'%／¥'+n(r.disc))+line('扣平台費後銷售額',nt(r.rev-r.fee))+line('商品成本',nt(r.cost))+line('廠商負擔平台費',nt(r.vendorFee))+line('應付商品貨款（含運費扣回）',r.vendorShip&&r.ship===null?'待帳':nt(r.cost-r.vendorFee-(r.vendorShip?r.ship:0)));
- panel.innerHTML='<h2>明細核對</h2><p class="link">'+esc(r.order)+'</p><h3>'+esc(r.name)+'</h3><small>'+esc(r.sku)+' · '+esc(r.v)+'</small>'+summary+'<section class="detailGroup"><h3 class="plus">＋ 收入</h3>'+income+'</section><section class="detailGroup"><h3 class="minus">− 支出</h3>'+expenses+'</section>'+(r.whParts?disclosure('倉儲費分攤明細',whDetail(r)):'')+disclosure('交易與物流資料',trade+logistics)+orderProfitLine(r)+'<button class="primary" data-detail-edit>編輯明細</button>';
+ const payable=r.vendorShip&&r.ship==null?null:r.cost-r.vendorFee-(r.vendorShip?r.ship:0);
+ const fold=(label,body)=>'<details><summary>'+label+'</summary>'+sub(body)+'</details>';
+ const info='<b class="link">'+esc(r.order)+'</b><h4>'+esc(r.name)+'</h4><small>'+esc(r.sku)+' · '+esc(r.v)+'</small>'+
+ line('日幣單價 × 件數','¥'+n(r.u)+' × '+r.q)+fold('出貨與結算資料',line('平台／結算月份',esc(r.platform)+' · '+esc(r.month))+tikBills(r)+line('適用月結匯率',r.fx)+line('廠商結算方式',esc(r.settlementMode)+(r.settlementMode==='代銷抽成'?' '+n(r.commission)+'%':''))+line('廠商折數／我方折扣',r.vr+'%／¥'+n(r.disc)));
+ const income=line('折後商品銷售額',nt(r.rev-(r.income||0)))+line('本列客付運費收入',r.incomePending?'待匯率':nt(r.income||0))+(r.incomeTotal?fold('整單客付運費收入',line('整單合計',nt(r.incomeTotal))):'')+line('本列總收入',r.incomePending?'待匯率':nt(r.rev));
+ const chargeLabel=r.payer==='廠商'?'商品貨款（已扣回平台費）':'商品貨款';
+ const costs=line('平台手續費（'+esc(r.payer)+'負擔）',nt(r.fee))+line(chargeLabel,nt(r.cost-r.vendorFee))+line('點數成本',nt(r.pc))+line('我方運費',amount(freight))+line(isJP(product(r.sku))?'分攤倉儲費（日本出貨免計）':'本列分攤倉儲費',amount(r.storage))+line('本列支出合計',r.pending?'待帳':nt(r.rev-r.profit))+
+ fold('查看貨款與運費依據',line('扣平台費後銷售額',nt(r.rev-r.fee))+line('商品成本',nt(r.cost))+line('廠商負擔平台費',nt(r.vendorFee))+line('運費負擔方',esc(rowMode(r)))+line('負擔方式來源',followsShipCatalog(r)?'跟隨商品主檔':'明細指定')+line('運費成本來源',esc(r.shipLabel))+line('本列運費扣回',amount(r.vendorShip?r.ship:0))+line('應付商品貨款（含運費扣回）',amount(payable)))+
+ (r.whParts?fold('查看倉儲費四項分攤',['訂單處理費','複合件處理費','銷售認列入庫費','分攤棧板費'].map((label,i)=>line(label,nt(r.whParts[i]))).join('')):'');
+ const result='<div class="auditHero">'+line('此商品列利潤',r.pending?'待帳':nt(r.profit))+'</div>'+line('利潤率',r.pending||!r.rev?'—':pct(r.profit/r.rev))+line('單件利潤',r.pending?'—':nt(r.profit/r.q))+orderProfitLine(r)+(r.whParts?fold('查看作業費後利潤',line('扣訂單處理及出貨作業費後利潤',r.pending?'待帳':nt(r.profit+r.whParts[2]+r.whParts[3]))):'');
+ panel.innerHTML='<h2>明細核對</h2>'+group('資訊',info)+group('＋ 收入',income,'auditIncome')+group('− 支出',costs,'auditExpense')+group('折扣活動與備註',line('折扣活動',esc(r.campaign)||'—')+line('備註',esc(r.note)||'—'))+group('結算',result,'auditResult')+'<button class="primary" data-detail-edit>編輯明細</button>';
  panel.querySelector('[data-detail-edit]').onclick=()=>entry(r);
 }
 
